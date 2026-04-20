@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>IoT Sensor Anomaly Detection</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.27.0/plotly.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #080d14;
+    --bg2:      #0d1520;
+    --bg3:      #111c2b;
+    --panel:    #0f1e30;
+    --border:   #1a3050;
+    --cyan:     #00e5ff;
+    --amber:    #ffab00;
+    --red:      #ff3d5a;
+    --green:    #00e676;
+    --text:     #c8dff0;
+    --dim:      #4a6a8a;
+    --font-display: 'Rajdhani', sans-serif;
+    --font-mono:    'JetBrains Mono', monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-display);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.25;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Scanline effect */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.05) 2px,
+      rgba(0,0,0,0.05) 4px
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ─── LAYOUT ──────────────────────────────── */
+  .shell {
+    display: flex;
+    min-height: 100vh;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* ─── SIDEBAR ──────────────────────────────── */
+  .sidebar {
+    width: 280px;
+    min-height: 100vh;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    padding: 0;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebar-header {
+    padding: 24px 20px 16px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(135deg, #0a1a2e, #0d2240);
+  }
+
+  .sidebar-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .sidebar-logo .icon {
+    width: 32px;
+    height: 32px;
+    background: var(--cyan);
+    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+    animation: pulse-icon 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse-icon {
+    0%, 100% { box-shadow: 0 0 8px var(--cyan); opacity: 1; }
+    50% { box-shadow: 0 0 20px var(--cyan); opacity: 0.8; }
+  }
+
+  .sidebar-logo span {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cyan);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-family: var(--font-mono);
+  }
+
+  .sidebar-subtitle {
+    font-size: 11px;
+    color: var(--dim);
+    font-family: var(--font-mono);
+    letter-spacing: 1px;
+  }
+
+  .sidebar-body {
+    padding: 20px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .ctrl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ctrl-label {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+  }
+
+  .ctrl-label.required::before {
+    content: '▶ ';
+    color: var(--cyan);
+  }
+
+  .upload-zone {
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--bg3);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone:hover { border-color: var(--cyan); background: rgba(0,229,255,0.04); }
+  .upload-zone.active { border-color: var(--cyan); background: rgba(0,229,255,0.08); }
+
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  .upload-icon { font-size: 20px; margin-bottom: 6px; }
+
+  .upload-text {
+    font-size: 11px;
+    color: var(--dim);
+    font-family: var(--font-mono);
+    line-height: 1.4;
+  }
+
+  .upload-text strong { color: var(--cyan); }
+
+  #upload-name {
+    margin-top: 6px;
+    font-size: 10px;
+    color: var(--green);
+    font-family: var(--font-mono);
+    word-break: break-all;
+    display: none;
+  }
+
+  /* algo selector */
+  .algo-tabs {
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .algo-tab {
+    flex: 1;
+    padding: 8px 4px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    color: var(--dim);
+    background: var(--bg3);
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+    letter-spacing: 0.5px;
+  }
+
+  .algo-tab.active {
+    background: var(--cyan);
+    color: var(--bg);
+    font-weight: 700;
+  }
+
+  /* sliders */
+  .slider-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+
+  .slider-name { font-size: 12px; font-family: var(--font-mono); color: var(--text); }
+
+  .slider-val {
+    font-size: 13px;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--cyan);
+    min-width: 36px;
+    text-align: right;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan);
+    cursor: pointer;
+    transition: box-shadow 0.2s;
+  }
+
+  input[type=range]::-webkit-slider-thumb:hover { box-shadow: 0 0 16px var(--cyan); }
+
+  .run-btn {
+    width: 100%;
+    padding: 12px;
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+    margin-top: auto;
+  }
+
+  .run-btn::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(0,229,255,0.12), transparent);
+    transition: left 0.4s;
+  }
+
+  .run-btn:hover { background: rgba(0,229,255,0.08); box-shadow: 0 0 16px rgba(0,229,255,0.3); }
+  .run-btn:hover::before { left: 100%; }
+  .run-btn:active { transform: scale(0.98); }
+
+  .dbscan-info {
+    background: rgba(0,229,255,0.06);
+    border: 1px solid rgba(0,229,255,0.2);
+    border-radius: 4px;
+    padding: 10px 12px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--cyan);
+    line-height: 1.5;
+  }
+
+  /* ─── MAIN CONTENT ──────────────────────────── */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    min-width: 0;
+  }
+
+  /* top bar */
+  .topbar {
+    padding: 16px 28px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, var(--bg2), transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .topbar-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #e8f4ff;
+  }
+
+  .topbar-title span { color: var(--cyan); }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--dim);
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 20px;
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: blink 2s ease-in-out infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* ─── KPI ROW ────────────────────────────────── */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    border-bottom: 1px solid var(--border);
+    background: var(--border);
+  }
+
+  .kpi-card {
+    background: var(--panel);
+    padding: 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    position: relative;
+    overflow: hidden;
+    transition: background 0.2s;
+  }
+
+  .kpi-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0;
+    height: 2px;
+    width: 0;
+    background: var(--cyan);
+    transition: width 0.6s ease;
+  }
+
+  .kpi-card.updated::after { width: 100%; }
+
+  .kpi-label {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--dim);
+  }
+
+  .kpi-value {
+    font-size: 32px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    color: #e8f4ff;
+    line-height: 1;
+    transition: color 0.3s;
+  }
+
+  .kpi-value.cyan { color: var(--cyan); text-shadow: 0 0 20px rgba(0,229,255,0.4); }
+  .kpi-value.amber { color: var(--amber); text-shadow: 0 0 20px rgba(255,171,0,0.4); }
+  .kpi-value.red { color: var(--red); text-shadow: 0 0 20px rgba(255,61,90,0.4); }
+
+  .kpi-sub {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--dim);
+  }
+
+  /* ─── CHART AREA ─────────────────────────────── */
+  .chart-area {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    flex: 1;
+  }
+
+  .chart-panel {
+    background: var(--panel);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 420px;
+  }
+
+  .chart-panel-full {
+    background: var(--panel);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    grid-column: 1 / -1;
+    min-height: 320px;
+  }
+
+  .chart-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .chart-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chart-badge {
+    font-size: 9px;
+    font-family: var(--font-mono);
+    padding: 3px 8px;
+    border-radius: 2px;
+    border: 1px solid;
+    letter-spacing: 1px;
+  }
+
+  .badge-cyan { color: var(--cyan); border-color: var(--cyan); }
+  .badge-amber { color: var(--amber); border-color: var(--amber); }
+
+  .chart-container { flex: 1; min-height: 0; }
+
+  /* ─── TABLE ───────────────────────────────────── */
+  .table-panel {
+    background: var(--panel);
+    padding: 20px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
+  }
+
+  .table-panel.visible { display: flex; }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .data-table th {
+    background: var(--bg3);
+    color: var(--cyan);
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+  }
+
+  .data-table td {
+    padding: 7px 12px;
+    border-bottom: 1px solid rgba(26,48,80,0.5);
+    color: var(--text);
+  }
+
+  .data-table tr:hover td { background: rgba(0,229,255,0.04); }
+
+  .anomaly-badge {
+    display: inline-block;
+    background: rgba(255,61,90,0.15);
+    color: var(--red);
+    border: 1px solid var(--red);
+    border-radius: 2px;
+    padding: 2px 8px;
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+
+  /* Loading overlay */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(8,13,20,0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    flex-direction: column;
+    gap: 16px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    border-radius: 4px;
+  }
+
+  .loading-overlay.show { opacity: 1; pointer-events: all; }
+
+  .spinner {
+    width: 36px; height: 36px;
+    border: 2px solid var(--border);
+    border-top-color: var(--cyan);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--cyan);
+    letter-spacing: 2px;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-logo">
+        <div class="icon">◈</div>
+        <span>ANOMALY.IO</span>
+      </div>
+      <div class="sidebar-subtitle">UNSUPERVISED ML DASHBOARD</div>
+    </div>
+
+    <div class="sidebar-body">
+
+      <div class="ctrl-group">
+        <div class="ctrl-label required">Dataset</div>
+        <div class="upload-zone" id="upload-zone">
+          <input type="file" accept=".csv" id="file-input" onchange="handleFile(this)"/>
+          <div class="upload-icon">📂</div>
+          <div class="upload-text">Drop <strong>sensor.csv</strong><br/>or click to browse<br/><a href="https://www.kaggle.com/datasets/nphantawee/pump-sensor-data" target="_blank" style="color:var(--cyan);font-size:10px;text-decoration:none">↗ Download from Kaggle</a></div>
+          <div id="upload-name"></div>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label required">Algorithm</div>
+        <div class="algo-tabs">
+          <button class="algo-tab active" onclick="setAlgo('kmeans', this)">K-MEANS</button>
+          <button class="algo-tab" onclick="setAlgo('dbscan', this)">DBSCAN</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group" id="kmeans-params">
+        <div class="ctrl-label">Parameters</div>
+        <div class="slider-row">
+          <span class="slider-name">Clusters (k)</span>
+          <span class="slider-val" id="k-val">3</span>
+        </div>
+        <input type="range" min="2" max="10" value="3" oninput="document.getElementById('k-val').textContent=this.value; debouncedRun()"/>
+      </div>
+
+      <div class="ctrl-group hidden" id="dbscan-params">
+        <div class="ctrl-label">Parameters</div>
+        <div class="dbscan-info">⚡ DBSCAN automatically identifies<br/>outliers as anomalies (label -1)</div>
+        <div class="slider-row" style="margin-top:12px">
+          <span class="slider-name">Epsilon (ε)</span>
+          <span class="slider-val" id="eps-val">0.3</span>
+        </div>
+        <input type="range" min="0.1" max="5.0" step="0.1" value="0.3" oninput="document.getElementById('eps-val').textContent=parseFloat(this.value).toFixed(1); debouncedRun()"/>
+        <div class="slider-row" style="margin-top:10px">
+          <span class="slider-name">Min Samples</span>
+          <span class="slider-val" id="ms-val">10</span>
+        </div>
+        <input type="range" min="5" max="100" value="10" oninput="document.getElementById('ms-val').textContent=this.value; debouncedRun()"/>
+      </div>
+
+      <button class="run-btn" onclick="runAnalysis()">▶ RUN ANALYSIS</button>
+
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <div class="topbar">
+      <div class="topbar-title">🌊 IoT Sensor <span>Anomaly Detection</span></div>
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        <span id="status-text">READY</span>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-card" id="kpi-1">
+        <div class="kpi-label">Total Data Points</div>
+        <div class="kpi-value cyan" id="kpi-points">—</div>
+        <div class="kpi-sub">sensor readings processed</div>
+      </div>
+      <div class="kpi-card" id="kpi-2">
+        <div class="kpi-label">Anomalies Detected</div>
+        <div class="kpi-value red" id="kpi-anomalies">—</div>
+        <div class="kpi-sub" id="kpi-anomalies-sub">DBSCAN noise points (label -1)</div>
+      </div>
+      <div class="kpi-card" id="kpi-3">
+        <div class="kpi-label">Silhouette Score</div>
+        <div class="kpi-value amber" id="kpi-score">—</div>
+        <div class="kpi-sub">cluster separation quality</div>
+      </div>
+    </div>
+
+    <div class="chart-area" id="chart-area">
+      <div class="chart-panel" style="position:relative">
+        <div class="chart-header">
+          <div class="chart-title">
+            🔍 <span id="chart1-title">Model Results</span>
+            <span class="chart-badge badge-cyan" id="chart1-badge">K-MEANS</span>
+          </div>
+        </div>
+        <div class="chart-container" id="plot-model"></div>
+        <div class="loading-overlay" id="loading-model"><div class="spinner"></div><div class="loading-text">COMPUTING...</div></div>
+      </div>
+
+      <div class="chart-panel" style="position:relative">
+        <div class="chart-header">
+          <div class="chart-title">
+            ✅ Ground Truth
+            <span class="chart-badge badge-amber">ACTUAL STATUS</span>
+          </div>
+        </div>
+        <div class="chart-container" id="plot-truth"></div>
+        <div class="loading-overlay" id="loading-truth"><div class="spinner"></div><div class="loading-text">RENDERING...</div></div>
+      </div>
+    </div>
+
+    <div class="table-panel" id="anomaly-table-panel">
+      <div class="chart-header">
+        <div class="chart-title">📋 Flagged Anomalies <span class="chart-badge badge-cyan" id="anomaly-count-badge">0 DETECTED</span></div>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="data-table" id="anomaly-table">
+          <thead><tr id="table-head"></tr></thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  IoT Anomaly Detection — Real ML Pipeline (JS)
+//  Pipeline: CSV → Sample → StandardScale → PCA(2D) → K-Means | DBSCAN → Silhouette
+// ═══════════════════════════════════════════════════════════════
+
+const SAMPLE_SIZE     = 12000;
+const SIL_SAMPLE      = 500;
+const DROP_COLS       = new Set(['unnamed: 0','sensor_15','machine_status','timestamp','']);
+const STATUS_COL_NAME = 'machine_status';
+
+// ─── App State ───────────────────────────────────────────────
+let currentAlgo  = 'kmeans';
+let parsedData   = null;   // {X, groundTruth, rawRows, headers, featureCols}
+let pcaResult    = null;   // {pts} — cached so algo changes re-use PCA
+let debounceTimer = null;
+let hasRun        = false;
+let isDemo        = true;
+
+// ═══════════════════════════════════════════════════════════════
+//  1. CSV PARSING
+// ═══════════════════════════════════════════════════════════════
+function parseCSVRow(line) {
+  // Handles basic quoted fields
+  const result = [];
+  let cur = '', inQuote = false;
+  for(let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if(c === '"') { inQuote = !inQuote; }
+    else if(c === ',' && !inQuote) { result.push(cur); cur = ''; }
+    else cur += c;
+  }
+  result.push(cur);
+  return result;
+}
+
+function parseCSV(text) {
+  setStatus('PARSING CSV...');
+  const lines = text.split('\n').filter(l => l.trim().length > 0);
+  const rawHeaders = parseCSVRow(lines[0]).map(h => h.trim().replace(/"/g, '').toLowerCase());
+
+  const statusColIdx   = rawHeaders.indexOf(STATUS_COL_NAME);
+  const featureCols    = rawHeaders.map((h,i) => i).filter(i => !DROP_COLS.has(rawHeaders[i]));
+  const nData          = lines.length - 1;
+
+  // Random sample indices (without replacement)
+  const sampleSize = Math.min(SAMPLE_SIZE, nData);
+  const pool = Array.from({length: nData}, (_,i) => i+1);
+  for(let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i+1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const sampleSet = new Set(pool.slice(0, sampleSize));
+
+  const X = [], groundTruth = [], rawRows = [];
+  const originalHeaders = parseCSVRow(lines[0]).map(h => h.trim().replace(/"/g, ''));
+
+  for(let i = 1; i < lines.length; i++) {
+    if(!sampleSet.has(i)) continue;
+    const row = parseCSVRow(lines[i]);
+    if(row.length < rawHeaders.length) continue;
+
+    const feature = featureCols.map(j => {
+      const v = parseFloat(row[j]);
+      return isNaN(v) ? 0 : v;
+    });
+
+    X.push(feature);
+    groundTruth.push(statusColIdx >= 0 ? row[statusColIdx].trim().toUpperCase() : null);
+    rawRows.push(row);
+  }
+
+  return { X, groundTruth, rawRows, headers: originalHeaders, featureCols };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  2. STANDARD SCALER
+// ═══════════════════════════════════════════════════════════════
+function standardScale(X) {
+  const n = X.length, p = X[0].length;
+  const mean = new Float64Array(p);
+  const std  = new Float64Array(p);
+
+  for(let i = 0; i < n; i++)
+    for(let j = 0; j < p; j++)
+      mean[j] += X[i][j];
+  for(let j = 0; j < p; j++) mean[j] /= n;
+
+  for(let i = 0; i < n; i++)
+    for(let j = 0; j < p; j++)
+      std[j] += (X[i][j] - mean[j]) ** 2;
+  for(let j = 0; j < p; j++) std[j] = Math.sqrt(std[j] / n) || 1;
+
+  return X.map(row => Array.from({length: p}, (_, j) => (row[j] - mean[j]) / std[j]));
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  3. PCA (2 components via power iteration on covariance matrix)
+// ═══════════════════════════════════════════════════════════════
+function dotVec(A, v) {
+  // A is p×p, v is p — returns A@v
+  const p = v.length;
+  const out = new Float64Array(p);
+  for(let i = 0; i < p; i++)
+    for(let j = 0; j < p; j++)
+      out[i] += A[i][j] * v[j];
+  return out;
+}
+
+function normalize(v) {
+  const norm = Math.sqrt(v.reduce((s,x) => s + x*x, 0)) || 1;
+  return Array.from(v, x => x / norm);
+}
+
+function powerIterate(C, iters = 150) {
+  const p = C.length;
+  let v = normalize(Array.from({length: p}, () => Math.random() - 0.5));
+  for(let iter = 0; iter < iters; iter++) v = normalize(dotVec(C, v));
+  return v;
+}
+
+function pca2D(Xscaled) {
+  setStatus('COMPUTING PCA...');
+  const n = Xscaled.length, p = Xscaled[0].length;
+
+  // Covariance matrix C = X^T @ X / n
+  const C = Array.from({length: p}, () => new Float64Array(p));
+  for(let i = 0; i < n; i++)
+    for(let j = 0; j < p; j++)
+      for(let k = j; k < p; k++) {
+        const v = Xscaled[i][j] * Xscaled[i][k] / n;
+        C[j][k] += v;
+        if(k !== j) C[k][j] += v;
+      }
+
+  // PC1 via power iteration
+  const v1 = powerIterate(C);
+  // Eigenvalue λ1 = v1^T @ C @ v1
+  const Cv1 = dotVec(C, v1);
+  const lambda1 = v1.reduce((s, x, i) => s + x * Cv1[i], 0);
+
+  // Deflation: C2 = C - λ1 * v1 * v1^T
+  const C2 = C.map((row, i) => Array.from(row, (x, j) => x - lambda1 * v1[i] * v1[j]));
+  const v2 = powerIterate(C2);
+
+  // Project X onto v1, v2
+  const pts = Xscaled.map(row => [
+    row.reduce((s, x, j) => s + x * v1[j], 0),
+    row.reduce((s, x, j) => s + x * v2[j], 0)
+  ]);
+
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  4. K-MEANS
+// ═══════════════════════════════════════════════════════════════
+function kmeans(X, k, maxIter = 100) {
+  setStatus(`RUNNING K-MEANS (k=${k})...`);
+  const n = X.length;
+
+  // K-Means++ initialisation for better convergence
+  const centroids = [X[Math.floor(Math.random() * n)].slice()];
+  while(centroids.length < k) {
+    const dists = X.map(p => {
+      let minD = Infinity;
+      for(const c of centroids) {
+        const d = (p[0]-c[0])**2 + (p[1]-c[1])**2;
+        if(d < minD) minD = d;
+      }
+      return minD;
+    });
+    const total = dists.reduce((s,d) => s+d, 0);
+    let rand = Math.random() * total;
+    let chosen = 0;
+    for(let i = 0; i < n; i++) { rand -= dists[i]; if(rand <= 0) { chosen = i; break; } }
+    centroids.push(X[chosen].slice());
+  }
+
+  let labels = new Int32Array(n);
+
+  for(let iter = 0; iter < maxIter; iter++) {
+    let changed = false;
+    // Assign
+    for(let i = 0; i < n; i++) {
+      let best = 0, bestD = Infinity;
+      for(let c = 0; c < k; c++) {
+        const d = (X[i][0]-centroids[c][0])**2 + (X[i][1]-centroids[c][1])**2;
+        if(d < bestD) { bestD = d; best = c; }
+      }
+      if(labels[i] !== best) { labels[i] = best; changed = true; }
+    }
+    if(!changed) break;
+
+    // Update centroids
+    const sums  = Array.from({length: k}, () => [0, 0]);
+    const counts = new Int32Array(k);
+    for(let i = 0; i < n; i++) {
+      sums[labels[i]][0] += X[i][0];
+      sums[labels[i]][1] += X[i][1];
+      counts[labels[i]]++;
+    }
+    for(let c = 0; c < k; c++) {
+      if(counts[c] > 0) {
+        centroids[c][0] = sums[c][0] / counts[c];
+        centroids[c][1] = sums[c][1] / counts[c];
+      }
+    }
+  }
+  return Array.from(labels);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  5. DBSCAN (grid-accelerated for 2D)
+// ═══════════════════════════════════════════════════════════════
+function dbscan(X, eps, minSamples) {
+  setStatus(`RUNNING DBSCAN (ε=${eps}, minPts=${minSamples})...`);
+  const n = X.length;
+  const labels = new Int32Array(n).fill(-2); // -2 = unvisited
+  const eps2 = eps * eps;
+
+  // Grid index
+  const grid = new Map();
+  const cellKey = (x, y) => `${Math.floor(x/eps)},${Math.floor(y/eps)}`;
+  for(let i = 0; i < n; i++) {
+    const k = cellKey(X[i][0], X[i][1]);
+    if(!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(i);
+  }
+
+  function neighbors(i) {
+    const cx = Math.floor(X[i][0]/eps), cy = Math.floor(X[i][1]/eps);
+    const result = [];
+    for(let dx = -1; dx <= 1; dx++)
+      for(let dy = -1; dy <= 1; dy++) {
+        const cell = grid.get(`${cx+dx},${cy+dy}`);
+        if(!cell) continue;
+        for(const j of cell) {
+          if((X[i][0]-X[j][0])**2 + (X[i][1]-X[j][1])**2 <= eps2)
+            result.push(j);
+        }
+      }
+    return result;
+  }
+
+  let clusterIdx = 0;
+  for(let i = 0; i < n; i++) {
+    if(labels[i] !== -2) continue;
+    const nb = neighbors(i);
+    if(nb.length < minSamples) { labels[i] = -1; continue; }
+
+    labels[i] = clusterIdx;
+    const queue = nb.filter(j => j !== i);
+    const inQueue = new Uint8Array(n);
+    for(const j of queue) inQueue[j] = 1;
+
+    while(queue.length > 0) {
+      const j = queue.pop();
+      if(labels[j] === -1) labels[j] = clusterIdx;
+      if(labels[j] !== -2) continue;
+      labels[j] = clusterIdx;
+      const jnb = neighbors(j);
+      if(jnb.length >= minSamples) {
+        for(const k of jnb) {
+          if(!inQueue[k] && (labels[k] === -2 || labels[k] === -1)) {
+            queue.push(k); inQueue[k] = 1;
+          }
+        }
+      }
+    }
+    clusterIdx++;
+  }
+  return Array.from(labels);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  6. SILHOUETTE SCORE (sampled)
+// ═══════════════════════════════════════════════════════════════
+function silhouetteScore(X, labels) {
+  setStatus('COMPUTING SILHOUETTE...');
+  const validIdx = labels.map((l,i) => l >= 0 ? i : -1).filter(i => i >= 0);
+  const uniqueLabels = [...new Set(labels.filter(l => l >= 0))];
+  if(uniqueLabels.length < 2 || validIdx.length < 2) return 0;
+
+  // Sample
+  const sample = validIdx.length <= SIL_SAMPLE
+    ? validIdx
+    : validIdx.sort(() => Math.random()-0.5).slice(0, SIL_SAMPLE);
+
+  let total = 0;
+  for(const i of sample) {
+    const ci = labels[i];
+    let aSum = 0, aCount = 0;
+    const bSums = {}, bCounts = {};
+
+    for(const j of sample) {
+      if(i === j) continue;
+      const d = Math.sqrt((X[i][0]-X[j][0])**2 + (X[i][1]-X[j][1])**2);
+      if(labels[j] === ci) { aSum += d; aCount++; }
+      else {
+        const cj = labels[j];
+        bSums[cj]  = (bSums[cj]  || 0) + d;
+        bCounts[cj] = (bCounts[cj] || 0) + 1;
+      }
+    }
+
+    const a = aCount > 0 ? aSum / aCount : 0;
+    let b = Infinity;
+    for(const cj of uniqueLabels) {
+      if(cj !== ci && bCounts[cj] > 0)
+        b = Math.min(b, bSums[cj] / bCounts[cj]);
+    }
+    if(!isFinite(b)) b = 0;
+    const s = Math.max(a,b) > 0 ? (b-a)/Math.max(a,b) : 0;
+    total += s;
+  }
+  return total / sample.length;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  7. DEMO MODE (no CSV uploaded)
+// ═══════════════════════════════════════════════════════════════
+function generateDemoPCA(n = 4000) {
+  const rng = (mu, s) => {
+    let u,v; do{u=Math.random()}while(!u); do{v=Math.random()}while(!v);
+    return mu + s * Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+  };
+  const X = [], gt = [];
+  const nN = Math.round(n*.86), nB = Math.round(n*.07), nR = n-nN-nB;
+  for(let i=0;i<nN;i++){X.push([rng(-2.5,1.4),rng(0.3,0.9)]);gt.push('NORMAL');}
+  for(let i=0;i<nB;i++){X.push([rng(3.5,2.2),rng(-4.5,2.1)]);gt.push('BROKEN');}
+  for(let i=0;i<nR;i++){const t=Math.random();X.push([rng(0.5+t*2,1.2),rng(-1.5+t,1.0)]);gt.push('RECOVERING');}
+  return {pts: X, groundTruth: gt};
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  8. PLOTLY CHARTS
+// ═══════════════════════════════════════════════════════════════
+const LAYOUT = (title) => ({
+  title:{ text: title, font:{color:'#c8dff0',family:'JetBrains Mono',size:12}},
+  paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'#090f18',
+  font:{color:'#4a6a8a',family:'JetBrains Mono',size:10},
+  xaxis:{title:'Principal Component 1',gridcolor:'#1a3050',zerolinecolor:'#1a3050',color:'#4a6a8a'},
+  yaxis:{title:'Principal Component 2',gridcolor:'#1a3050',zerolinecolor:'#1a3050',color:'#4a6a8a'},
+  legend:{font:{color:'#c8dff0',size:10},bgcolor:'rgba(13,21,32,0.85)',bordercolor:'#1a3050',borderwidth:1},
+  margin:{t:40,r:20,b:50,l:50}, hovermode:'closest', autosize:true,
+});
+const CFG = {responsive:true, displayModeBar:false};
+
+function plotModel(pts, labels, algo, k) {
+  const CLUSTER_COLORS = {'-1':'#ff3d5a',0:'#00e5ff',1:'#ffab00',2:'#00e676',3:'#b388ff',4:'#ff8f00',5:'#f06292'};
+  const clusterIds = [...new Set(labels)].sort((a,b)=>a-b);
+  const traces = clusterIds.map(cid => {
+    const idx = labels.map((c,i) => c===cid?i:-1).filter(i=>i>=0);
+    const lbl = cid===-1 ? '⚠ Anomaly (-1)' : `Cluster ${cid}`;
+    return {
+      x: idx.map(i=>pts[i][0]), y: idx.map(i=>pts[i][1]),
+      mode:'markers', type:'scatter', name: lbl,
+      marker:{
+        color: CLUSTER_COLORS[String(cid)] || '#aaa',
+        size: cid===-1 ? 5 : 3,
+        opacity: cid===-1 ? 0.92 : 0.5,
+        symbol: cid===-1 ? 'x' : 'circle'
+      }
+    };
+  });
+  const sub = algo==='kmeans' ? `K-Means Clustering (k=${k})` : `DBSCAN Anomaly Detection`;
+  Plotly.newPlot('plot-model', traces, LAYOUT(sub), CFG);
+}
+
+function plotTruth(pts, groundTruth) {
+  if(!groundTruth || groundTruth.every(g=>!g)) {
+    Plotly.newPlot('plot-truth',[{
+      x:[0],y:[0],mode:'text',text:['No machine_status column found'],
+      textfont:{color:'#4a6a8a',size:13},type:'scatter'
+    }], LAYOUT('Ground Truth — No Label Column'), CFG);
+    return;
+  }
+  const colorMap = {NORMAL:'#00a8ff', BROKEN:'#ff3d5a', RECOVERING:'#ffab00'};
+  const statuses = [...new Set(groundTruth)].filter(Boolean);
+  const traces = statuses.map(s => {
+    const idx = groundTruth.map((g,i) => g===s?i:-1).filter(i=>i>=0);
+    return {
+      x: idx.map(i=>pts[i][0]), y: idx.map(i=>pts[i][1]),
+      mode:'markers', type:'scatter', name: s,
+      marker:{color: colorMap[s]||'#aaa', size:3, opacity:0.55}
+    };
+  });
+  Plotly.newPlot('plot-truth', traces, LAYOUT('Actual Machine Status (Ground Truth)'), CFG);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  9. ANOMALY TABLE
+// ═══════════════════════════════════════════════════════════════
+function buildAnomalyTable(pts, labels, rawRows, headers) {
+  const panel = document.getElementById('anomaly-table-panel');
+  const count = labels.filter(l=>l===-1).length;
+  panel.classList.add('visible');
+  document.getElementById('anomaly-count-badge').textContent = count + ' DETECTED';
+
+  const anomalyIdx = labels.map((l,i)=>l===-1?i:-1).filter(i=>i>=0).slice(0,50);
+
+  // Pick display columns: first 6 numeric-looking columns + status if present
+  let dispCols = [];
+  if(headers && rawRows && rawRows.length > 0) {
+    // Show a subset of interesting sensor columns
+    const colsToShow = headers.filter(h =>
+      h.toLowerCase().includes('sensor') ||
+      h.toLowerCase().includes('timestamp') ||
+      h.toLowerCase() === 'machine_status'
+    ).slice(0,7);
+    dispCols = colsToShow.map(h => ({name: h, idx: headers.indexOf(h)})).filter(c => c.idx >= 0);
+  }
+
+  const head = document.getElementById('table-head');
+  const body = document.getElementById('table-body');
+
+  if(dispCols.length > 0) {
+    head.innerHTML = `<th>#</th><th>PC1</th><th>PC2</th>` +
+      dispCols.map(c=>`<th>${c.name}</th>`).join('') +
+      `<th>Label</th>`;
+    body.innerHTML = anomalyIdx.map((ri, i) => {
+      const raw = rawRows[ri] || [];
+      return `<tr>
+        <td>${i+1}</td>
+        <td>${pts[ri][0].toFixed(3)}</td>
+        <td>${pts[ri][1].toFixed(3)}</td>
+        ${dispCols.map(c=>`<td>${raw[c.idx]||'—'}</td>`).join('')}
+        <td><span class="anomaly-badge">-1 ANOMALY</span></td>
+      </tr>`;
+    }).join('');
+  } else {
+    // Demo mode — no real rows
+    head.innerHTML = `<th>#</th><th>PC1</th><th>PC2</th><th>Label</th>`;
+    body.innerHTML = anomalyIdx.map((ri, i) => `
+      <tr>
+        <td>${i+1}</td>
+        <td>${pts[ri][0].toFixed(4)}</td>
+        <td>${pts[ri][1].toFixed(4)}</td>
+        <td><span class="anomaly-badge">-1 ANOMALY</span></td>
+      </tr>`).join('');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  10. MAIN PIPELINE
+// ═══════════════════════════════════════════════════════════════
+function setStatus(txt) { document.getElementById('status-text').textContent = txt; }
+
+function animateKpi(id, value) {
+  const el = document.getElementById(id);
+  el.style.opacity = '0'; el.style.transform = 'translateY(-8px)';
+  setTimeout(() => {
+    el.textContent = value;
+    el.style.transition = 'all 0.3s ease';
+    el.style.opacity = '1'; el.style.transform = 'translateY(0)';
+  }, 100);
+}
+
+async function runAnalysis() {
+  const k  = parseInt(document.getElementById('k-val').textContent);
+  const eps = parseFloat(document.getElementById('eps-val').textContent);
+  const ms  = parseInt(document.getElementById('ms-val').textContent);
+
+  // Show loading
+  ['loading-model','loading-truth'].forEach(id =>
+    document.getElementById(id).classList.add('show'));
+  document.getElementById('anomaly-table-panel').classList.remove('visible');
+
+  // Yield to browser so loading overlay renders
+  await new Promise(r => setTimeout(r, 30));
+
+  let pts, groundTruth, labels, rawRows, headers;
+
+  if(isDemo) {
+    // ── Demo mode ──
+    const demo = generateDemoPCA(4000);
+    pts = demo.pts;
+    groundTruth = demo.groundTruth;
+    rawRows = null; headers = null;
+  } else {
+    // ── Real data — PCA is cached across parameter changes ──
+    if(!pcaResult) {
+      setStatus('SCALING FEATURES...');
+      await new Promise(r => setTimeout(r, 10));
+      const Xscaled = standardScale(parsedData.X);
+      await new Promise(r => setTimeout(r, 10));
+      pts = pca2D(Xscaled);
+      pcaResult = { pts };
+    } else {
+      pts = pcaResult.pts;
+    }
+    groundTruth = parsedData.groundTruth;
+    rawRows     = parsedData.rawRows;
+    headers     = parsedData.headers;
+  }
+
+  // ── Cluster ──
+  await new Promise(r => setTimeout(r, 10));
+  if(currentAlgo === 'kmeans') {
+    labels = kmeans(pts, k);
+  } else {
+    labels = dbscan(pts, eps, ms);
+  }
+
+  // ── Evaluate ──
+  await new Promise(r => setTimeout(r, 10));
+  const silScore     = silhouetteScore(pts, labels);
+  const anomalyCount = labels.filter(l => l === -1).length;
+  const totalPts     = pts.length;
+
+  // ── Update KPIs ──
+  animateKpi('kpi-points',    totalPts.toLocaleString() + (isDemo ? ' (demo)' : ''));
+  animateKpi('kpi-anomalies', currentAlgo === 'dbscan' ? anomalyCount.toLocaleString() : 'N/A');
+  animateKpi('kpi-score',     silScore > 0 ? silScore.toFixed(4) : 'N/A');
+  document.getElementById('kpi-anomalies-sub').textContent =
+    currentAlgo === 'dbscan' ? 'DBSCAN noise points (label -1)' : 'K-Means partitions all points';
+
+  // ── Render charts ──
+  setStatus('RENDERING...');
+  await new Promise(r => setTimeout(r, 10));
+  plotModel(pts, labels, currentAlgo, k);
+  plotTruth(pts, groundTruth);
+
+  // ── Anomaly table ──
+  if(currentAlgo === 'dbscan') {
+    buildAnomalyTable(pts, labels, rawRows, headers);
+  } else {
+    document.getElementById('anomaly-table-panel').classList.remove('visible');
+  }
+
+  // ── Done ──
+  ['loading-model','loading-truth'].forEach(id =>
+    document.getElementById(id).classList.remove('show'));
+  setStatus(isDemo ? 'DEMO MODE — UPLOAD sensor.csv FOR REAL ANALYSIS' : 'ANALYSIS COMPLETE');
+
+  // Animate KPI bottom border
+  ['kpi-1','kpi-2','kpi-3'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.add('updated');
+    setTimeout(() => el.classList.remove('updated'), 700);
+  });
+
+  hasRun = true;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  11. UI CONTROLS
+// ═══════════════════════════════════════════════════════════════
+function setAlgo(algo, btn) {
+  currentAlgo = algo;
+  document.querySelectorAll('.algo-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  const isDb = algo === 'dbscan';
+  document.getElementById('kmeans-params').classList.toggle('hidden', isDb);
+  document.getElementById('dbscan-params').classList.toggle('hidden', !isDb);
+  document.getElementById('chart1-badge').textContent  = isDb ? 'DBSCAN' : 'K-MEANS';
+  document.getElementById('chart1-title').textContent  = isDb ? 'Anomaly Detection' : 'Model Results';
+  if(!isDb) document.getElementById('anomaly-table-panel').classList.remove('visible');
+  if(hasRun) debouncedRun();
+}
+
+async function handleFile(input) {
+  const file = input.files[0];
+  if(!file) return;
+  document.getElementById('upload-name').textContent = '✓ ' + file.name;
+  document.getElementById('upload-name').style.display = 'block';
+  document.getElementById('upload-zone').classList.add('active');
+  setStatus('READING FILE...');
+
+  const text = await file.text();
+  setStatus('PARSING CSV...');
+  await new Promise(r => setTimeout(r, 20));
+
+  parsedData = parseCSV(text);
+  pcaResult  = null;   // invalidate PCA cache
+  isDemo     = false;
+  runAnalysis();
+}
+
+function debouncedRun() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(runAnalysis, 350);
+}
+
+// ─── Init ─────────────────────────────────────────────────────
+window.addEventListener('load', () => setTimeout(runAnalysis, 300));
+window.addEventListener('resize', () => {
+  Plotly.Plots.resize('plot-model');
+  Plotly.Plots.resize('plot-truth');
+});
+</script>
+</body>
+</html>
